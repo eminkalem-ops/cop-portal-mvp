@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Country Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="container">
+    <div class="topbar">
+      <h1>Country Dashboard</h1>
+      <button id="logout-btn">Logout</button>
+    </div>
+    <div id="app"></div>
+  </main>
+  <script>
+    async function load() {
+      const response = await fetch('/api/country/dashboard');
+      if (response.status === 401 || response.status === 403) {
+        window.location.href = '/';
+        return;
+      }
+      const data = await response.json();
+      const app = document.getElementById('app');
+      app.innerHTML = `
+        <section class="grid two">
+          <div class="card"><h2>${data.user.displayName}</h2><p>${data.user.countryCode || ''}</p><p>Event: ${data.event.title}</p></div>
+          <div class="card"><h2>Create meeting request</h2>
+            <form id="meeting-form" class="stack">
+              <select name="slotId" required>
+                <option value="">Select slot</option>
+                ${data.slots.map(slot => `<option value="${slot.id}">${new Date(slot.startTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} - ${new Date(slot.endTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</option>`).join('')}
+              </select>
+              <select name="targetId" required>
+                <option value="">Select country</option>
+                ${data.countries.filter(c => c.id !== data.user.id).map(country => `<option value="${country.id}">${country.displayName}</option>`).join('')}
+              </select>
+              <textarea name="requesterNote" placeholder="Optional note"></textarea>
+              <button type="submit">Send request</button>
+              <p id="meeting-message"></p>
+            </form>
+          </div>
+        </section>
+
+        <section class="grid two">
+          <div class="card"><h2>Documents</h2>${data.documents.map(doc => `<div class="list-item"><strong>${doc.title}</strong><br /><a href="${doc.fileUrl}" target="_blank">Open document</a></div>`).join('') || '<p>No documents.</p>'}</div>
+          <div class="card"><h2>Announcements</h2>${data.announcements.map(item => `<div class="list-item"><strong>${item.title}</strong><p>${item.body}</p></div>`).join('') || '<p>No announcements.</p>'}</div>
+        </section>
+
+        <section class="grid two">
+          <div class="card"><h2>Incoming requests</h2>${data.incomingRequests.map(m => `
+            <div class="list-item">
+              <strong>${m.requester.displayName}</strong>
+              <p>${new Date(m.slot.startTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} - ${new Date(m.slot.endTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</p>
+              <p>Status: ${m.status}</p>
+              ${m.status === 'PENDING_TARGET_APPROVAL' ? `
+                <button onclick="decideTarget('${m.id}', true)">Approve</button>
+                <button onclick="decideTarget('${m.id}', false)">Reject</button>` : ''}
+            </div>`).join('') || '<p>No incoming requests.</p>'}</div>
+          <div class="card"><h2>Sent requests</h2>${data.sentRequests.map(m => `<div class="list-item"><strong>${m.target.displayName}</strong><p>${new Date(m.slot.startTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} - ${new Date(m.slot.endTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</p><p>Status: ${m.status}</p></div>`).join('') || '<p>No sent requests.</p>'}</div>
+        </section>
+
+        <section class="card"><h2>Confirmed meetings</h2>${data.confirmedMeetings.map(m => `<div class="list-item"><strong>${m.requester.displayName} ↔ ${m.target.displayName}</strong><p>${new Date(m.slot.startTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} - ${new Date(m.slot.endTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</p></div>`).join('') || '<p>No confirmed meetings yet.</p>'}</section>
+      `;
+
+      document.getElementById('meeting-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(event.target).entries());
+        const response = await fetch('/api/meetings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        const msg = document.getElementById('meeting-message');
+        msg.textContent = response.ok ? 'Request sent.' : (result.error || 'Request failed.');
+        if (response.ok) setTimeout(() => window.location.reload(), 500);
+      });
+    }
+
+    async function decideTarget(meetingId, approve) {
+      const response = await fetch(`/api/meetings/${meetingId}/target-decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approve })
+      });
+      if (response.ok) window.location.reload();
+    }
+
+    document.getElementById('logout-btn').addEventListener('click', async () => {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/';
+    });
+
+    load();
+  </script>
+</body>
+</html>

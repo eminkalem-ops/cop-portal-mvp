@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="container">
+    <div class="topbar">
+      <h1>Admin Dashboard</h1>
+      <button id="logout-btn">Logout</button>
+    </div>
+    <div id="app"></div>
+  </main>
+  <script>
+    async function load() {
+      const response = await fetch('/api/admin/dashboard');
+      if (response.status === 401 || response.status === 403) {
+        window.location.href = '/';
+        return;
+      }
+      const data = await response.json();
+      const app = document.getElementById('app');
+      const countryUsers = data.users.filter(u => u.role === 'COUNTRY');
+
+      app.innerHTML = `
+        <section class="grid two">
+          <div class="card"><h2>Users</h2>${data.users.map(u => `<div class="list-item"><strong>${u.displayName}</strong><p>${u.role}</p></div>`).join('')}</div>
+          <div class="card"><h2>Create announcement</h2>
+            <form id="announcement-form" class="stack">
+              <input name="title" placeholder="Announcement title" required />
+              <textarea name="body" placeholder="Announcement body" required></textarea>
+              <button type="submit">Publish</button>
+              <p id="announcement-message"></p>
+            </form>
+          </div>
+        </section>
+
+        <section class="grid two">
+          <div class="card"><h2>Upload document link</h2>
+            <form id="document-form" class="stack">
+              <input name="title" placeholder="Document title" required />
+              <input name="fileUrl" placeholder="https://...pdf" required />
+              <textarea name="description" placeholder="Description"></textarea>
+              <label><input type="checkbox" name="isGlobal" /> Global</label>
+              <select name="userIds" multiple size="6">
+                ${countryUsers.map(u => `<option value="${u.id}">${u.displayName}</option>`).join('')}
+              </select>
+              <button type="submit">Save document</button>
+              <p id="document-message"></p>
+            </form>
+          </div>
+          <div class="card"><h2>Announcements</h2>${data.announcements.map(item => `<div class="list-item"><strong>${item.title}</strong><p>${item.body}</p></div>`).join('') || '<p>No announcements.</p>'}</div>
+        </section>
+
+        <section class="card"><h2>Meeting approvals</h2>${data.meetings.map(m => `
+          <div class="list-item">
+            <strong>${m.requester.displayName} → ${m.target.displayName}</strong>
+            <p>${new Date(m.slot.startTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} - ${new Date(m.slot.endTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</p>
+            <p>Status: ${m.status}</p>
+            ${m.status === 'PENDING_ADMIN_APPROVAL' ? `
+              <button onclick="decideAdmin('${m.id}', true)">Confirm</button>
+              <button onclick="decideAdmin('${m.id}', false)">Reject</button>
+            ` : ''}
+          </div>`).join('') || '<p>No meeting requests.</p>'}</section>
+      `;
+
+      document.getElementById('announcement-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(event.target).entries());
+        const response = await fetch('/api/admin/announcements', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        document.getElementById('announcement-message').textContent = response.ok ? 'Published.' : (result.error || 'Failed.');
+        if (response.ok) setTimeout(() => window.location.reload(), 500);
+      });
+
+      document.getElementById('document-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const formData = new FormData(event.target);
+        const selected = Array.from(event.target.querySelector('[name="userIds"]').selectedOptions).map(o => o.value);
+        const payload = {
+          title: formData.get('title'),
+          fileUrl: formData.get('fileUrl'),
+          description: formData.get('description') || undefined,
+          isGlobal: Boolean(formData.get('isGlobal')),
+          userIds: selected
+        };
+        const response = await fetch('/api/admin/documents', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        document.getElementById('document-message').textContent = response.ok ? 'Saved.' : (result.error || 'Failed.');
+        if (response.ok) setTimeout(() => window.location.reload(), 500);
+      });
+    }
+
+    async function decideAdmin(meetingId, approve) {
+      const response = await fetch(`/api/meetings/${meetingId}/admin-decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approve })
+      });
+      if (response.ok) window.location.reload();
+    }
+
+    document.getElementById('logout-btn').addEventListener('click', async () => {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/';
+    });
+
+    load();
+  </script>
+</body>
+</html>

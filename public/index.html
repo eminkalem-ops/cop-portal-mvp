@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>COP Portal MVP</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="container narrow">
+    <h1>COP Portal MVP</h1>
+    <p>Login with seeded credentials to access the country or admin dashboard.</p>
+    <form id="login-form" class="card">
+      <label>
+        Username
+        <input type="text" name="username" placeholder="usa or admin" required />
+      </label>
+      <label>
+        Password
+        <input type="password" name="password" placeholder="password123" required />
+      </label>
+      <button type="submit">Sign in</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </main>
+
+  <script>
+    const form = document.getElementById('login-form');
+    const errorEl = document.getElementById('login-error');
+
+    fetch('/api/auth/me').then(r => r.json()).then(data => {
+      if (data.user) {
+        window.location.href = data.user.role === 'ADMIN' ? '/admin.html' : '/dashboard.html';
+      }
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      errorEl.textContent = '';
+      const formData = new FormData(form);
+      const payload = Object.fromEntries(formData.entries());
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        errorEl.textContent = data.error || 'Login failed.';
+        return;
+      }
+      window.location.href = data.user.role === 'ADMIN' ? '/admin.html' : '/dashboard.html';
+    });
+  </script>
+</body>
+</html>
